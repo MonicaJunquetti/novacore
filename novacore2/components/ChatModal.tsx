@@ -36,9 +36,15 @@ export default function ChatModal({ visible, onClose }: Props) {
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: "1",
-      texto: "Olá! Como posso ajudar com o monitoramento dos motores desta planta?",
+      texto:
+        "Olá! Sou o assistente virtual do NovaCore e estou aqui para ajudar com informações sobre o monitoramento dos motores desta planta.\n\n" +
+        "ATENÇÃO: Nosso assistente utiliza um modelo de inteligência artificial com limite diário de consultas. Por isso, a quantidade de perguntas disponíveis por dia é limitada. Caso esse limite seja atingido, será necessário aguardar a renovação da cota para utilizar o chatbot novamente.\n\n" +
+        "Como posso ajudar?",
       autor: "bot",
-      horario: "18:57",
+      horario: new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
     },
   ]);
 
