@@ -11,6 +11,7 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useDashboard } from "@/context/DashboardContext";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -30,6 +31,14 @@ export default function SelecionarDashboard() {
     carregarDashboards();
   }, []);
 
+  const { setPlantaAtiva } = useDashboard();
+
+  const handleSelecionarDashboard = async (dash: Dashboard) => {
+    setPlantaAtiva(dash as any);
+    await AsyncStorage.setItem("dashboardAtivo", JSON.stringify(dash));
+    router.push("/dashboard");
+  };
+
   const carregarDashboards = async () => {
     try {
       const userSalvo = await AsyncStorage.getItem("usuario");
@@ -45,14 +54,7 @@ export default function SelecionarDashboard() {
       console.log("Erro ao carregar dashboards:", error);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSelecionarDashboard = async (dash: Dashboard) => {
-    // Salva o dashboard selecionado globalmente
-    await AsyncStorage.setItem("dashboardAtivo", JSON.stringify(dash));
-    // Redireciona para os gráficos/dashboard
-    router.push("/dashboard");
+    } 
   };
 
   return (

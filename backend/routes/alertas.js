@@ -1,35 +1,33 @@
 const express = require("express");
 const router = express.Router();
-const db = require("../db");
+const supabase = require("../db");
 
-router.get("/", (req, res) => {
-    const { dashboard_id } = req.query; // 👈 Pega o ID do dashboard da query string
+router.get("/", async (req, res) => {
+  const { data: alertas, error } = await supabase
+    .from("tb_alertas")
+    .select(`
+      *,
+      tb_motores (
+        nome_motor
+      )
+    `)
+    .order("horario", { ascending: false })
+    .limit(20);
 
-    let sql = `
-        SELECT
-            a.*,
-            m.nome_motor
-        FROM tb_alertas a
-        LEFT JOIN tb_motores m ON m.id_motor = a.fk_motor
-    `;
+  if (error) {
+    console.log(error);
+    return res.status(500).json({ erro: "Erro ao buscar alertas" });
+  }
 
-    const params = [];
+  const resultadoFormatado = alertas.map((a) => {
+    const { tb_motores, ...dadosAlerta } = a;
+    return {
+      ...dadosAlerta,
+      nome_motor: tb_motores?.nome_motor || null,
+    };
+  });
 
-    // Se o frontend passar ?dashboard_id=X, filtra por ele
-    if (dashboard_id) {
-        sql += ` WHERE m.fk_dashboard = ? `;
-        params.push(dashboard_id);
-    }
-
-    sql += ` ORDER BY a.horario DESC LIMIT 20 `;
-
-    db.query(sql, params, (err, rows) => {
-        if (err) {
-            console.log(err);
-            return res.status(500).json({ erro: "Erro ao buscar alertas" });
-        }
-        res.json(rows);
-    });
+  res.json(resultadoFormatado);
 });
 
 module.exports = router;

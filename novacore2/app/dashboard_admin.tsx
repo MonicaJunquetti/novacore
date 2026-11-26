@@ -61,7 +61,7 @@ export default function AdminDashboards() {
 
   const carregarDashboards = async (idUsuario: number) => {
     try {
-      const res = await fetch(`${API_URL}/dashboards/usuario/${idUsuario}`);
+      const res = await fetch(`${API_URL}/dashboards/${idUsuario}`);
       const data = await res.json();
       if (res.ok) setDashboards(data);
     } catch (error) {

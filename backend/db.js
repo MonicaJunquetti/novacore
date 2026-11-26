@@ -1,18 +1,13 @@
-const mysql = require("mysql2");
+require("dotenv").config();
+const { createClient } = require("@supabase/supabase-js");
 
-const connection = mysql.createConnection({
-  host: "localhost",
-  user: "root",
-  password: "",
-  database: "db_novacore"
-});
+const supabaseUrl = "https://qwswzdkthmnqojoyxmuf.supabase.co";
+const supabaseAnonKey = "sb_publishable_aSlk96aeLUbUCsXxzQtVGg_uf0AKL0B";
 
-connection.connect((err) => {
-  if (err) {
-    console.error("Erro ao conectar:", err);
-  } else {
-    console.log("Banco conectado!");
-  }
-});
+const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-module.exports = connection;
+console.log("Cliente Supabase conectado com anon key!");
+
+module.exports = supabase;
+
+module.exports = supabase;

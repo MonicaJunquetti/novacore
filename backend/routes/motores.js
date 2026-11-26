@@ -1,221 +1,247 @@
 const express = require("express");
 const router = express.Router();
-const db = require("../db"); // conexão mysql
+const supabase = require("../db");
 
-// ==========================================
-// 1. LISTAR TODOS OS MOTORES DE UM DASHBOARD ESPECÍFICO
-// ==========================================
-router.get("/dashboard/:idDashboard", (req, res) => {
-  const { idDashboard } = req.params;
+// 1. CONTAGEM DE STATUS DOS MOTORES (Normal, Alerta, Crítico)
+router.get("/status-contagem", async (req, res) => {
+  try {
+    const dashboardId = req.query.dashboard_id;
 
-  const sql = `
-    SELECT
-      m.*,
-      s.estado AS status_vibracao,
-      s.valor_vibracao,
-      t.estado AS status_temperatura,
-      t.valor_temp,
-      s.ultima_atualizacao
-    FROM tb_motores m
-    LEFT JOIN tb_status_motor s ON m.id_motor = s.fk_motor
-    LEFT JOIN tb_status_temp t ON m.id_motor = t.fk_motor
-    WHERE m.fk_dashboard = ?
-  `;
-
-  db.query(sql, [idDashboard], (err, rows) => {
-    if (err) {
-      console.error("Erro ao buscar motores do dashboard:", err);
-      return res.status(500).json({ message: "Erro ao buscar motores do dashboard" });
+    let query = supabase.from("tb_motores").select("id_motor, fk_dashboard");
+    if (dashboardId) {
+      query = query.eq("fk_dashboard", Number(dashboardId));
     }
 
-    const motores = rows.map((motor) => {
-      let statusFinal = "ok";
+    const { data: motores, error } = await query;
+    if (error) throw error;
 
-      if (motor.status_vibracao === "erro" || motor.status_temperatura === "erro") {
-        statusFinal = "erro";
-      } else if (motor.status_vibracao === "alerta" || motor.status_temperatura === "alerta") {
-        statusFinal = "alerta";
-      }
-
-      return {
-        ...motor,
-        status: statusFinal,
-        status_vibracao: motor.status_vibracao || "ok",
-        status_temperatura: motor.status_temperatura || "ok",
-        valor_vibracao: motor.valor_vibracao || 0,
-        valor_temp: motor.valor_temp || 0,
-        cor_grafico: motor.cor_grafico || "#6C5DD1"
-      };
-    });
-
-    res.json(motores);
-  });
-});
-
-// ==========================================
-// 2. LISTAR TODOS OS MOTORES (Geral)
-// ==========================================
-router.get("/", (req, res) => {
-  const sql = `
-    SELECT
-      m.*,
-      s.estado AS status_vibracao,
-      s.valor_vibracao,
-      t.estado AS status_temperatura,
-      t.valor_temp,
-      s.ultima_atualizacao
-    FROM tb_motores m
-    LEFT JOIN tb_status_motor s ON m.id_motor = s.fk_motor
-    LEFT JOIN tb_status_temp t ON m.id_motor = t.fk_motor
-  `;
-
-  db.query(sql, (err, rows) => {
-    if (err) {
-      console.error("Erro ao buscar motores:", err);
-      return res.status(500).json({ message: "Erro ao buscar motores" });
+    if (!motores || motores.length === 0) {
+      return res.json({ normal: 0, alerta: 0, critico: 0 });
     }
 
-    const motores = rows.map((motor) => {
-      let statusFinal = "ok";
-      if (motor.status_vibracao === "erro" || motor.status_temperatura === "erro") {
-        statusFinal = "erro";
-      } else if (motor.status_vibracao === "alerta" || motor.status_temperatura === "alerta") {
-        statusFinal = "alerta";
-      }
+    const idsMotores = motores.map((m) => m.id_motor);
 
-      return {
-        ...motor,
-        status: statusFinal,
-        cor_grafico: motor.cor_grafico || "#6C5DD1"
-      };
+    // Busca últimos status de vibração e temperatura
+    const { data: statusVib } = await supabase
+      .from("tb_status_motor")
+      .select("fk_motor, status_vibracao")
+      .in("fk_motor", idsMotores);
+
+    const { data: statusTemp } = await supabase
+      .from("tb_status_temp")
+      .select("fk_motor, status_temperatura")
+      .in("fk_motor", idsMotores);
+
+    const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, s.status_vibracao]));
+    const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, s.status_temperatura]));
+
+    let normal = 0;
+    let alerta = 0;
+    let critico = 0;
+
+    motores.forEach((m) => {
+      const vib = (mapVib.get(m.id_motor) || "normal").toLowerCase();
+      const temp = (mapTemp.get(m.id_motor) || "normal").toLowerCase();
+
+      if (vib.includes("crit") || temp.includes("crit")) {
+        critico++;
+      } else if (vib.includes("alert") || temp.includes("alert")) {
+        alerta++;
+      } else {
+        normal++;
+      }
     });
 
-    res.json(motores);
-  });
+    res.json({ normal, alerta, critico });
+  } catch (err) {
+    console.error("Erro em /motores/status-contagem:", err);
+    res.status(500).json({ erro: "Erro ao contar status dos motores" });
+  }
 });
 
-// ==========================================
-// 3. CADASTRAR MOTOR (Incluindo cor_grafico)
-// ==========================================
-router.post("/", (req, res) => {
-  const {
-    nome_motor, localizacao, numero_polos, rpm_nominal, potencia_motor,
-    classe_isolamento, voltagem_nominal, corrente_nominal, fator_potencia,
-    rendimento, espessura_carcaca, area_conducao, condutividade_metal,
-    raio_interno_carcaca, raio_externo_estator, comprimento_estator,
-    fk_dashboard, cor_grafico
-  } = req.body;
+// Função auxiliar para montar lista completa de motores com seus status e últimas leituras
+async function listarMotoresComStatus(dashboardId = null) {
+  let query = supabase.from("tb_motores").select("*").order("id_motor", { ascending: true });
 
-  if (!fk_dashboard) {
-    return res.status(400).json({ erro: "ID do Dashboard (fk_dashboard) é obrigatório." });
+  if (dashboardId) {
+    query = query.eq("fk_dashboard", Number(dashboardId));
   }
 
-  const corFinal = cor_grafico || '#6C5DD1';
+  const { data: motores, error } = await query;
+  if (error) throw error;
+  if (!motores || motores.length === 0) return [];
 
-  const sqlMotor = `
-    INSERT INTO tb_motores
-    (nome_motor, localizacao, numero_polos, rpm_nominal, potencia_motor, classe_isolamento,
-    voltagem_nominal, corrente_nominal, fator_potencia, rendimento,
-    espessura_carcaca, area_conducao, condutividade_metal, raio_interno_carcaca,
-    raio_externo_estator, comprimento_estator, fk_dashboard, cor_grafico)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `;
+  const ids = motores.map((m) => m.id_motor);
 
-  db.query(
-    sqlMotor,
-    [
-      nome_motor, localizacao, numero_polos, rpm_nominal, potencia_motor,
-      classe_isolamento, voltagem_nominal, corrente_nominal, fator_potencia,
-      rendimento, espessura_carcaca, area_conducao, condutividade_metal,
-      raio_interno_carcaca, raio_externo_estator, comprimento_estator,
-      fk_dashboard, corFinal
-    ],
-    (err, result) => {
-      if (err) {
-        console.error("Erro ao cadastrar motor:", err);
-        return res.status(500).json({ erro: "Erro ao cadastrar motor" });
-      }
+  const [{ data: statusVib }, { data: statusTemp }] = await Promise.all([
+    supabase.from("tb_status_motor").select("*").in("fk_motor", ids),
+    supabase.from("tb_status_temp").select("*").in("fk_motor", ids),
+  ]);
 
-      const idMotorCriado = result.insertId;
+  const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, s]));
+  const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, s]));
 
-      // Criação automática dos registros em tb_status_motor e tb_status_temp
-      const sqlStatusMotor = `INSERT INTO tb_status_motor (fk_motor, estado, valor_vibracao) VALUES (?, 'ok', 0.0)`;
-      const sqlStatusTemp = `INSERT INTO tb_status_temp (fk_motor, estado, valor_temp) VALUES (?, 'ok', 0.0)`;
+  return motores.map((m) => {
+    const vib = mapVib.get(m.id_motor);
+    const temp = mapTemp.get(m.id_motor);
 
-      db.query(sqlStatusMotor, [idMotorCriado], () => {
-        db.query(sqlStatusTemp, [idMotorCriado], () => {
-          res.json({
-            mensagem: "Motor e estados vinculados com sucesso ao dashboard!",
-            id_motor: idMotorCriado,
-            fk_dashboard,
-            cor_grafico: corFinal
-          });
-        });
-      });
-    }
-  );
-});
-
-// ==========================================
-// 4. EDITAR MOTOR (Atualizando também a cor)
-// ==========================================
-router.put("/:id", (req, res) => {
-  const { id } = req.params;
-  const {
-    nome_motor, localizacao, numero_polos, rpm_nominal, potencia_motor,
-    classe_isolamento, voltagem_nominal, corrente_nominal, fator_potencia,
-    rendimento, espessura_carcaca, area_conducao, condutividade_metal,
-    raio_interno_carcaca, raio_externo_estator, comprimento_estator,
-    cor_grafico
-  } = req.body;
-
-  const sql = `
-    UPDATE tb_motores SET
-      nome_motor = ?, localizacao = ?, numero_polos = ?, rpm_nominal = ?,
-      potencia_motor = ?, classe_isolamento = ?, voltagem_nominal = ?,
-      corrente_nominal = ?, fator_potencia = ?, rendimento = ?,
-      espessura_carcaca = ?, area_conducao = ?, condutividade_metal = ?,
-      raio_interno_carcaca = ?, raio_externo_estator = ?, comprimento_estator = ?,
-      cor_grafico = COALESCE(?, cor_grafico)
-    WHERE id_motor = ?
-  `;
-
-  db.query(
-    sql,
-    [
-      nome_motor, localizacao, numero_polos, rpm_nominal, potencia_motor,
-      classe_isolamento, voltagem_nominal, corrente_nominal, fator_potencia,
-      rendimento, espessura_carcaca, area_conducao, condutividade_metal,
-      raio_interno_carcaca, raio_externo_estator, comprimento_estator,
-      cor_grafico, id
-    ],
-    (err, result) => {
-      if (err) {
-        console.error("Erro ao atualizar motor:", err);
-        return res.status(500).json({ erro: "Erro ao atualizar motor" });
-      }
-      res.json({ mensagem: "Motor atualizado com sucesso" });
-    }
-  );
-});
-
-// ==========================================
-// 5. EXCLUIR MOTOR
-// ==========================================
-router.delete("/:id", (req, res) => {
-  const { id } = req.params;
-
-  db.query(`DELETE FROM tb_status_motor WHERE fk_motor = ?`, [id], () => {
-    db.query(`DELETE FROM tb_status_temp WHERE fk_motor = ?`, [id], () => {
-      db.query(`DELETE FROM tb_motores WHERE id_motor = ?`, [id], (err) => {
-        if (err) {
-          console.error("Erro ao excluir motor:", err);
-          return res.status(500).json({ erro: "Erro ao excluir motor" });
-        }
-        res.json({ mensagem: "Motor excluído com sucesso" });
-      });
-    });
+    return {
+      ...m,
+      status_vibracao: vib?.status_vibracao || "Normal",
+      valor_vibracao: vib?.valor_vibracao ?? 0,
+      status_temperatura: temp?.status_temperatura || "Normal",
+      valor_temp: temp?.valor_temp ?? 0,
+    };
   });
+}
+
+// 2. ROTA EXATA QUE O APP CHAMA: GET /motores/dashboard/:idDashboard
+router.get("/dashboard/:idDashboard", async (req, res) => {
+  try {
+    const lista = await listarMotoresComStatus(req.params.idDashboard);
+    res.json(lista);
+  } catch (err) {
+    console.error("Erro ao buscar motores do dashboard:", err);
+    res.status(500).json({ erro: "Erro ao buscar motores do dashboard" });
+  }
+});
+
+// 3. LISTAR TODOS OS MOTORES (ou filtrados por ?dashboard_id=)
+router.get("/", async (req, res) => {
+  try {
+    const lista = await listarMotoresComStatus(req.query.dashboard_id || null);
+    res.json(lista);
+  } catch (err) {
+    console.error("Erro ao listar motores:", err);
+    res.status(500).json({ erro: "Erro ao listar motores" });
+  }
+});
+
+// 4. CRIAR NOVO MOTOR: POST /motores
+// 4. CRIAR NOVO MOTOR: POST /motores
+router.post("/", async (req, res) => {
+  try {
+    const {
+      nome_motor,
+      localizacao,
+      numero_polos,
+      rpm_nominal,
+      potencia_motor,
+      cor_grafico,
+      classe_isolamento,
+      voltagem_nominal,
+      corrente_nominal,
+      fator_potencia,
+      rendimento,
+      espessura_carcaca,
+      area_conducao,
+      condutividade_metal,
+      raio_interno_carcaca,
+      raio_externo_estator,
+      comprimento_estator,
+      fk_dashboard,
+    } = req.body;
+
+    // Validação dos campos obrigatórios com mensagem clara para o app exibir
+    if (!nome_motor || !String(nome_motor).trim()) {
+      return res.status(400).json({ erro: "O nome do motor é obrigatório.", message: "O nome do motor é obrigatório." });
+    }
+    if (!localizacao || !String(localizacao).trim()) {
+      return res.status(400).json({ erro: "A localização/setor é obrigatória.", message: "A localização/setor é obrigatória." });
+    }
+    if (numero_polos === undefined || numero_polos === null || numero_polos === "") {
+      return res.status(400).json({ erro: "O número de polos é obrigatório.", message: "O número de polos é obrigatório." });
+    }
+    if (rpm_nominal === undefined || rpm_nominal === null || rpm_nominal === "") {
+      return res.status(400).json({ erro: "O RPM nominal é obrigatório.", message: "O RPM nominal é obrigatório." });
+    }
+    if (potencia_motor === undefined || potencia_motor === null || potencia_motor === "") {
+      return res.status(400).json({ erro: "A potência do motor é obrigatória.", message: "A potência do motor é obrigatória." });
+    }
+    if (!fk_dashboard) {
+      return res.status(400).json({ erro: "Dashboard não selecionado.", message: "Dashboard não selecionado." });
+    }
+
+    const novoRegistro = {
+      nome_motor: String(nome_motor).trim(),
+      localizacao: String(localizacao).trim(),
+      numero_polos: Number(numero_polos),
+      rpm_nominal: Number(rpm_nominal),
+      potencia_motor: Number(potencia_motor),
+      cor_grafico: cor_grafico || "#6C5DD1",
+      classe_isolamento: classe_isolamento && classe_isolamento.trim() !== "" ? classe_isolamento.trim() : "F",
+      voltagem_nominal: voltagem_nominal !== null && voltagem_nominal !== "" ? Number(voltagem_nominal) : null,
+      corrente_nominal: corrente_nominal !== null && corrente_nominal !== "" ? Number(corrente_nominal) : null,
+      fator_potencia: fator_potencia !== null && fator_potencia !== "" ? Number(fator_potencia) : null,
+      rendimento: rendimento !== null && rendimento !== "" ? Number(rendimento) : null,
+      espessura_carcaca: espessura_carcaca !== null && espessura_carcaca !== "" ? Number(espessura_carcaca) : null,
+      area_conducao: area_conducao !== null && area_conducao !== "" ? Number(area_conducao) : null,
+      condutividade_metal: condutividade_metal !== null && condutividade_metal !== "" ? Number(condutividade_metal) : null,
+      raio_interno_carcaca: raio_interno_carcaca !== null && raio_interno_carcaca !== "" ? Number(raio_interno_carcaca) : null,
+      raio_externo_estator: raio_externo_estator !== null && raio_externo_estator !== "" ? Number(raio_externo_estator) : null,
+      comprimento_estator: comprimento_estator !== null && comprimento_estator !== "" ? Number(comprimento_estator) : null,
+      fk_dashboard: Number(fk_dashboard),
+    };
+
+    const { data: motorCriado, error } = await supabase
+      .from("tb_motores")
+      .insert([novoRegistro])
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Erro Supabase ao cadastrar motor:", error);
+      return res.status(400).json({
+        erro: `Erro no banco: ${error.message}`,
+        message: `Erro no banco: ${error.message}`,
+      });
+    }
+
+    res.status(201).json({
+      mensagem: "Motor cadastrado com sucesso",
+      motor: motorCriado,
+      ...motorCriado,
+    });
+  } catch (err) {
+    console.error("Erro ao cadastrar motor:", err);
+    res.status(500).json({ erro: "Erro interno ao cadastrar motor", message: "Erro interno ao cadastrar motor" });
+  }
+});
+
+// 5. ATUALIZAR MOTOR
+router.put("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { error, data } = await supabase
+      .from("tb_motores")
+      .update(req.body)
+      .eq("id_motor", Number(id))
+      .select()
+      .single();
+
+    if (error) throw error;
+    res.json({ mensagem: "Motor atualizado", motor: data });
+  } catch (err) {
+    console.error("Erro ao atualizar motor:", err);
+    res.status(500).json({ erro: "Erro ao atualizar motor" });
+  }
+});
+
+// 6. EXCLUIR MOTOR
+router.delete("/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { error } = await supabase
+      .from("tb_motores")
+      .delete()
+      .eq("id_motor", Number(id));
+
+    if (error) throw error;
+    res.json({ mensagem: "Motor excluído com sucesso" });
+  } catch (err) {
+    console.error("Erro ao excluir motor:", err);
+    res.status(500).json({ erro: "Erro ao excluir motor" });
+  }
 });
 
 module.exports = router;
