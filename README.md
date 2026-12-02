@@ -1,6 +1,6 @@
 # NovaCore
 
-<div align="center">
+<div>
 
 *Sistema de Monitoramento de Vibração e Temperatura de Motores Elétricos*
 
@@ -124,7 +124,7 @@ O NovaCore possui uma arquitetura integrada, composta por hardware, backend, ban
 ┌────────────────────────────┐
 │          Chatbot           │
 │       n8n + Gemini         │
-│   Consultas automatizadas │
+│   Consultas automatizadas  │
 └────────────────────────────┘
 ```
 
@@ -266,7 +266,7 @@ Projeto desenvolvido para fins acadêmicos.
 ---
 
 ## Repositório
-<img src="novacore2/assets/images/logo.png" alt="Logo NovaCore" width="120">
+<img src="novacore2/assets/images/logo.png" alt="Logo NovaCore" width="90">
 
 [GitHub — NovaCore](https://github.com/MonicaJunquetti/novacore)
 
