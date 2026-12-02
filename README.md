@@ -2,8 +2,6 @@
 
 <div align="center">
 
-<img src="novacore2/assets/images/logo.png" alt="Logo NovaCore" width="120">
-
 # NovaCore
 
 *Sistema de Monitoramento de Vibração e Temperatura de Motores Elétricos*
@@ -270,6 +268,7 @@ Projeto desenvolvido para fins acadêmicos.
 ---
 
 ## Repositório
+<img src="novacore2/assets/images/logo.png" alt="Logo NovaCore" width="120">
 
 [GitHub — NovaCore](https://github.com/MonicaJunquetti/novacore)
 
