@@ -17,3 +17,4 @@ web-build/
 .idea/
 .DS_Store
 Thumbs.db
+n8n_data_backup.tar.gz
