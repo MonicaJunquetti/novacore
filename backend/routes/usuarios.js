@@ -42,7 +42,9 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ message: "Senha inválida" });
     }
 
-    res.json({ message: "Login OK", usuario });
+    const { senha_usuario, ...usuarioSeguro } = usuario;
+
+    res.json({ message: "Login OK", usuario: usuarioSeguro });
   } catch (err) {
     res.status(500).json(err);
   }
