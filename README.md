@@ -2,8 +2,6 @@
 
 <div align="center">
 
-# NovaCore
-
 *Sistema de Monitoramento de Vibração e Temperatura de Motores Elétricos*
 
 </div>
