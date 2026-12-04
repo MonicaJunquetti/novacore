@@ -733,5 +733,3 @@ Código-fonte do projeto:
 https://github.com/MonicaJunquetti/novacore
 
 ---
-
-**Nota de manutenção:** esta documentação deve ser revisada sempre que houver alteração nos arquivos de rotas, nos nomes das tabelas/colunas do Supabase, nas variáveis de ambiente, na infraestrutura AWS/Docker ou no workflow do n8n.
