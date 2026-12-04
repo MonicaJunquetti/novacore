@@ -1,10 +1,10 @@
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Pressable, Alert } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, Pressable, Alert, Keyboard, } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Background from "../../components/Background2"; // use o mesmo background do login
 import Input from "../../components/Input";
 import Button from "../../components/Button2";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -14,9 +14,60 @@ export default function Cadastro() {
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
 
+  // CONTROLE DO TECLADO SOMENTE PARA SENHA
+  const senhaRef = useRef<View>(null);
+  const [deslocamentoSenha, setDeslocamentoSenha] = useState(0);
+  const topoTecladoRef = useRef(0);
+
+  const senhaAtivaRef = useRef(false);
+
+  const ajustarCampo = useCallback((topoTeclado: number) => {
+    senhaRef.current?.measureInWindow((x, y, width, height) => {
+      const margemExtra = 22;
+
+      const deslocamento = Math.min(
+        0,
+        topoTeclado - margemExtra - (y + height)
+      );
+
+      setDeslocamentoSenha(deslocamento);
+    });
+  }, []);
+
+  const selecionarCampo = () => {
+    senhaAtivaRef.current = true;
+
+    if (topoTecladoRef.current > 0) {
+      ajustarCampo(topoTecladoRef.current);
+    }
+  };
+
+  useEffect(() => {
+    const mostrar = Keyboard.addListener("keyboardDidShow", (event) => {
+      const topo = event.endCoordinates.screenY;
+      topoTecladoRef.current = topo;
+
+      // Só desloca a senha se ela estiver selecionada
+      if (senhaAtivaRef.current) {
+        ajustarCampo(topo);
+      }
+    });
+
+    const esconder = Keyboard.addListener("keyboardDidHide", () => {
+      topoTecladoRef.current = 0;
+      senhaAtivaRef.current = false;
+      setDeslocamentoSenha(0);
+    });
+
+    return () => {
+      mostrar.remove();
+      esconder.remove();
+    };
+  }, [ajustarCampo]);
+
   const handleCadastro = async () => {
     try {
-      const response = await fetch(`${API_URL}/usuarios/cadastro`, { // use 10.0.2.2 no Android emulator
+      const response = await fetch(`${API_URL}/usuarios/cadastro`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nome, email, senha }),
@@ -51,7 +102,27 @@ export default function Cadastro() {
 
         <Input placeholder="Nome" value={nome} onChangeText={setNome} />
         <Input placeholder="Email" value={email} onChangeText={setEmail} />
-        <Input placeholder="Senha" secure value={senha} onChangeText={setSenha} />
+        {/* Campo de Senha */}
+        <View
+          ref={senhaRef}
+          style={{
+            width: "100%",
+            alignItems: "center",
+            transform: [{ translateY: deslocamentoSenha }],
+          }}
+        >
+          <Input
+            placeholder="Senha"
+            secure
+            value={senha}
+            onChangeText={setSenha}
+            onFocus={selecionarCampo}
+            onBlur={() => {
+              senhaAtivaRef.current = false;
+              setDeslocamentoSenha(0);
+            }}
+          />
+        </View>
 
         <Button title="Criar conta" onPress={handleCadastro} />
 

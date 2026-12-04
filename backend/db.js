@@ -9,5 +9,3 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 console.log("Cliente Supabase conectado com anon key!");
 
 module.exports = supabase;
-
-module.exports = supabase;
