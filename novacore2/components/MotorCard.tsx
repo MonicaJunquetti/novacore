@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import StatusIcon from "./StatusIcon";
 
 type Props = {
+  id: number | string;
   nome: string;
   localizacao: string;
   polos: number;
@@ -13,6 +14,7 @@ type Props = {
 };
 
 export default function MotorCard({
+  id, 
   nome,
   localizacao,
   polos,
@@ -32,46 +34,48 @@ export default function MotorCard({
   return (
     <View style={[styles.card, { borderColor }]}>
 
+      {/* LINHA DE CIMA: ícone + nome/ID/localização */}
       <View style={styles.left}>
         <View style={{ marginTop: -60 }}>
           <StatusIcon status={status} />
         </View>
 
-        <View>
-          <View style={styles.content}>
+        <View style={styles.content}>
+          <View style={styles.header}>
             <Text style={styles.nome}>{nome}</Text>
-            <Text style={styles.local}>{localizacao}</Text>
+            <Text style={styles.id}>ID: {id}</Text>
           </View>
-
-          {/* 👇 AGORA FICA EMBAIXO */}
-          <View style={styles.info}>
-            <View style={styles.infoItem}>
-              <Text style={styles.label}>POLOS</Text>
-              <Text style={styles.valor}>{polos}</Text>
-            </View>
-
-            <View style={styles.infoItem}>
-              <Text style={styles.label}>RPM</Text>
-              <Text style={styles.valor}>{rpm}</Text>
-            </View>
-
-            <View style={styles.infoItem}>
-              <Text style={styles.label}>kW</Text>
-              <Text style={styles.valor}>{kw}</Text>
-            </View>
-          </View>
+          <Text style={styles.local}>{localizacao}</Text>
         </View>
       </View>
 
-    <View style={styles.botoes}>
-      <TouchableOpacity onPress={onEditar} style={styles.botao}>
-        <Text style={styles.botaoText}>Editar</Text>
-      </TouchableOpacity>
+      {/* POLOS, RPM, kW: agora na largura total do card */}
+      <View style={styles.info}>
+        <View style={styles.infoItem}>
+          <Text style={styles.label}>POLOS</Text>
+          <Text style={styles.valor}>{polos}</Text>
+        </View>
 
-      <TouchableOpacity onPress={onVisualizarCondicoes} style={styles.botao}>
-        <Text style={styles.botaoText}>Visualizar condição</Text>
-      </TouchableOpacity>
-    </View>
+        <View style={styles.infoItem}>
+          <Text style={styles.label}>RPM</Text>
+          <Text style={styles.valor}>{rpm}</Text>
+        </View>
+
+        <View style={styles.infoItem}>
+          <Text style={styles.label}>kW</Text>
+          <Text style={styles.valor}>{kw}</Text>
+        </View>
+      </View>
+
+      <View style={styles.botoes}>
+        <TouchableOpacity onPress={onEditar} style={styles.botao}>
+          <Text style={styles.botaoText}>Editar</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={onVisualizarCondicoes} style={styles.botao}>
+          <Text style={styles.botaoText}>Visualizar condição</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -83,7 +87,6 @@ const styles = StyleSheet.create({
   flex: 1,
 },
   botoes:{
-    flex: 1,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -99,10 +102,21 @@ const styles = StyleSheet.create({
     
   },
 
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between", // nome à esquerda, ID à direita
+    alignItems: "center",
+  },
+  id: {
+    color: "#94a3b8",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+
   left:{
     flexDirection:"row",
     alignItems:"center",
-    flex:2,
+    
   },
 
   nome:{
@@ -121,7 +135,7 @@ info: {
   flexDirection: "row", // 👈 lado a lado
   
   marginTop: 8,
-  
+  paddingRight: 20
 },
 infoItem: {
   alignItems: "center",

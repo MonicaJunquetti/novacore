@@ -1,4 +1,4 @@
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, Alert, ScrollView } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, Alert, ScrollView, KeyboardAvoidingView, Platform, } from "react-native";
 import { useState, useEffect } from "react";
 import { MaterialIcons } from "@expo/vector-icons";
 
@@ -179,12 +179,17 @@ export default function AddMotorModal({
   };
 
   return (
-    <Modal visible={visible} animationType="fade" transparent={true}>
-      <View style={styles.overlay}>
+    <Modal visible={visible} animationType="fade" transparent={true} statusBarTranslucent>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 40 : 0}
+      >
         <View style={styles.modalBox}>
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: 20 }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: 16 }}
           >
             <TouchableOpacity style={styles.botaoFechar} onPress={onClose}>
               <Text style={styles.textoFechar}>✕</Text>
@@ -423,7 +428,7 @@ export default function AddMotorModal({
             </View>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -437,7 +442,7 @@ const styles = StyleSheet.create({
   },
   modalBox: {
     width: "90%",
-    maxHeight: "90%",
+    maxHeight: "70%",
     backgroundColor: "#020617",
     borderRadius: 20,
     padding: 20,

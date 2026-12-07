@@ -150,6 +150,7 @@ export default function Motores() {
               keyExtractor={(item) => item.id_motor.toString()}
               renderItem={({ item }) => (
                 <MotorCard
+                  id={item.id_motor}
                   nome={item.nome_motor}
                   localizacao={item.localizacao}
                   polos={item.numero_polos}

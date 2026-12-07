@@ -67,12 +67,23 @@ export default function Cadastro() {
 
   const handleCadastro = async () => {
     try {
+      console.log("API_URL:", API_URL);
+
       const response = await fetch(`${API_URL}/usuarios/cadastro`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ nome, email, senha }),
       });
-      const data = await response.json();
+
+      const texto = await response.text();
+
+      console.log("Status da resposta:", response.status);
+      console.log("Resposta do servidor:", texto);
+
+      const data = texto ? JSON.parse(texto) : {};
+
       if (response.ok) {
         Alert.alert("Sucesso", data.message);
         router.push("/login");
@@ -80,8 +91,12 @@ export default function Cadastro() {
         Alert.alert("Erro", data.message || "Erro ao cadastrar");
       }
     } catch (error) {
-      Alert.alert("Erro", "Não foi possível conectar ao servidor");
-      console.error(error);
+      console.log("Erro detalhado:", error);
+
+      Alert.alert(
+        "Erro",
+        error instanceof Error ? error.message : "Erro desconhecido"
+      );
     }
   };
 
