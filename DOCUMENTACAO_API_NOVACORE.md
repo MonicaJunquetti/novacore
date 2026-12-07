@@ -1,38 +1,39 @@
 # Documentação da API — NovaCore
 
-**Versão da documentação:** 04/12/2026  
+**Versão da documentação:** 07/12/2026  
 **Backend:** Node.js + Express  
 **Banco de dados:** Supabase (PostgreSQL)  
-**Hospedagem:** AWS EC2, com execução do backend em Docker  
-**Integração de chatbot:** n8n, executado no ambiente AWS/Docker
+**Hospedagem:** AWS EC2, com backend e n8n em Docker (Docker Compose)  
+**Integração de chatbot:** n8n, executado no mesmo ambiente AWS/Docker
 
 ## 1. Visão geral
 
 A API do **NovaCore – Sistema de Monitoramento de Vibração e Temperatura de Motores Elétricos** realiza a comunicação entre os dispositivos ESP32, a aplicação mobile e os serviços de armazenamento e automação. O backend foi desenvolvido em Node.js com Express e disponibiliza endpoints HTTP para cadastro e autenticação de usuários, gerenciamento de dashboards e motores, recebimento e consulta de dados dos sensores, acompanhamento de status, consulta de alertas, geração de relatórios em PDF e comunicação com o chatbot.
 
-O banco de dados utilizado atualmente é o **Supabase**, serviço baseado em PostgreSQL. O backend está hospedado em uma instância **AWS EC2** e é executado em contêiner Docker. O chatbot recebe as perguntas pelo endpoint `/chat`, consulta os dados necessários no Supabase e encaminha a mensagem e o contexto ao webhook do **n8n**, que integra o fluxo de resposta com o modelo de IA configurado.
+O banco de dados utilizado atualmente é o **Supabase**, serviço baseado em PostgreSQL. O backend está hospedado em uma instância **AWS EC2** e é executado em contêiner Docker, junto com o n8n, por meio do `docker-compose.yml` da raiz do repositório. O chatbot recebe as perguntas pelo endpoint `/chat`, consulta os dados necessários no Supabase e encaminha a mensagem e o contexto ao webhook do **n8n**, que integra o fluxo de resposta com o modelo de IA configurado (Gemini).
 
 ### Tecnologias identificadas no código
 
 - Node.js e Express 5;
 - Supabase JavaScript Client (`@supabase/supabase-js`);
 - PostgreSQL, disponibilizado pelo Supabase;
-- Docker para empacotamento e execução do backend;
+- Docker e Docker Compose para empacotamento e execução do backend e do n8n;
 - AWS EC2 para hospedagem;
-- n8n para orquestração do chatbot;
+- n8n (imagem `n8nio/n8n:2.9.2`) para orquestração do chatbot;
 - bcrypt para geração e verificação de hash de senhas;
 - CORS para permitir requisições de diferentes origens;
 - Puppeteer Core para geração de relatórios em PDF;
 - React Native com Expo na aplicação mobile;
 - ESP32 com sensores MPU6050 e NTC para aquisição dos dados.
 
-> **Observação sobre a versão analisada:** esta documentação foi atualizada com base nos arquivos do backend enviados para análise. Ela descreve as rotas e o comportamento encontrados no código-fonte, não uma validação de disponibilidade em tempo real na AWS.
+> **Observação sobre a versão analisada:** esta documentação descreve as rotas e o comportamento encontrados no código-fonte e no `docker-compose.yml` do repositório, não uma validação de disponibilidade em tempo real na AWS.
 
 ## 2. Endereço e execução da API
 
-O servidor Express escuta a porta `3000` e é iniciado pelo comando:
+O servidor Express escuta a porta `3000`. Em desenvolvimento, pode ser iniciado por:
 
 ```bash
+cd backend
 npm start
 ```
 
@@ -42,12 +43,29 @@ Em ambiente local, a URL base pode ser:
 http://localhost:3000
 ```
 
-Na implantação, a aplicação mobile e os dispositivos devem utilizar o endereço público configurado para a instância/serviço na AWS, acrescido da porta ou do domínio e caminho disponibilizados pela infraestrutura. O endereço público não deve ser fixado nesta documentação, pois depende da configuração atual da instância e do IP elástico/domínio adotado.
+### Execução com Docker Compose
+
+Na implantação, o backend e o n8n sobem juntos a partir da raiz do repositório:
+
+```bash
+docker compose up -d --build
+```
+
+| Serviço | Contêiner | Porta | Observações |
+|---|---|---|---|
+| `backend` | `novacore-backend` | `3000` | Build a partir de `./backend/Dockerfile`; variáveis lidas de `./backend/.env`; depende do `n8n`; `restart: unless-stopped`. |
+| `n8n` | `novacore-n8n` | `5678` | Imagem `n8nio/n8n:2.9.2`; fuso `America/Sao_Paulo`; dados persistidos no volume `n8n_data`; `restart: unless-stopped`. |
+
+O Compose define para o backend a variável `N8N_WEBHOOK_URL=http://n8n:5678/webhook/novacore-chat`. Esse valor usa o nome do serviço (`n8n`) na rede interna do Docker e, por isso, **sobrescreve** qualquer `N8N_WEBHOOK_URL` definida em `backend/.env`.
+
+O volume do n8n está declarado como **externo** (`name: n8n-waha-local_n8n_data`). Em um ambiente novo, ele precisa existir antes da subida (`docker volume create n8n-waha-local_n8n_data`) ou a opção `external` deve ser removida.
+
+### URL de produção
 
 **URL base de produção:** `http://<ENDERECO_PUBLICO_AWS>:3000`  
-Substituir o marcador pelo endereço efetivamente configurado no ambiente de produção. Caso seja utilizado domínio, proxy reverso ou HTTPS, registrar aqui a URL pública final.
+Substituir o marcador pelo endereço efetivamente configurado no ambiente de produção. Caso seja utilizado domínio, proxy reverso ou HTTPS, registrar aqui a URL pública final. O endereço não é fixado nesta documentação, pois depende da configuração atual da instância e do IP elástico/domínio adotado.
 
-O backend é executado em Docker na instância EC2. O contêiner precisa estar em execução e a porta configurada no serviço/grupo de segurança deve permitir o tráfego necessário. O n8n também precisa estar ativo para que o chatbot consiga encaminhar e processar perguntas.
+Os contêineres precisam estar em execução, e o grupo de segurança da instância deve permitir o tráfego na porta `3000`. O n8n também precisa estar ativo, com o workflow do webhook `novacore-chat` publicado, para que o chatbot consiga processar perguntas. A porta `5678` não precisa ser pública para o funcionamento do chatbot, pois o backend acessa o n8n pela rede interna do Docker.
 
 ## 3. Formato das requisições
 
@@ -394,7 +412,7 @@ Se `ax`, `ay` ou `az` não forem numéricos, retorna `400 Bad Request`:
 { "erro": "Dados inválidos" }
 ```
 
-A implementação atual limita o buffer de processamento a 80 amostras, grava uma leitura de vibração a cada intervalo superior a cinco segundos e registra alerta quando ocorre mudança para um estado diferente de normal. **Atenção:** o código mantém variáveis de calibração, filtro e estado em memória e fixa `fk_motor: 1` nas gravações; portanto, não há isolamento independente de processamento para vários motores nesta rota na versão analisada.
+A implementação atual limita o buffer de processamento a 80 amostras, grava uma leitura de vibração a cada intervalo superior a cinco segundos e registra alerta quando ocorre mudança para um estado diferente de normal. **Atenção:** o código mantém variáveis de calibração, filtro e estado em memória e fixa `fk_motor: 1` nas gravações; portanto, não há isolamento independente de processamento para vários motores nesta rota na versão analisada. Como o estado fica em memória, reiniciar o contêiner do backend reinicia a calibração.
 
 #### GET `/sensores/ultimos`
 
@@ -606,7 +624,7 @@ ou
 
 Se o webhook retornar erro, resposta vazia ou conteúdo que não possa ser interpretado como JSON, o backend retorna uma mensagem alternativa informando que não conseguiu consultar as informações. Em falhas internas de processamento, retorna `500` com uma mensagem de erro do chatbot.
 
-A URL do webhook é configurada pela variável de ambiente `N8N_WEBHOOK_URL`. O fluxo do n8n deve estar ativo e acessível pelo contêiner do backend.
+A URL do webhook é configurada pela variável de ambiente `N8N_WEBHOOK_URL`. Na implantação com Docker Compose, o valor é `http://n8n:5678/webhook/novacore-chat` (rede interna do Compose). O fluxo do n8n deve estar ativo e acessível pelo contêiner do backend.
 
 ### 4.8 Relatórios — `/relatorios`
 
@@ -673,7 +691,7 @@ ESP32 (MPU6050 e NTC)
         |
         | Requisições HTTP
         v
-Backend Node.js + Express
+Backend Node.js + Express  (contêiner novacore-backend, porta 3000)
         |
         | Consultas e gravações
         v
@@ -689,15 +707,16 @@ Aplicação mobile
         v
 Backend Express
         |
-        | POST para N8N_WEBHOOK_URL
+        | POST http://n8n:5678/webhook/novacore-chat
         v
-n8n (workflow do chatbot / integração com IA)
+n8n  (contêiner novacore-n8n, porta 5678)
         |
+        | Modelo de IA (Gemini)
         v
 Backend Express -> Aplicação mobile
 ```
 
-O backend e o n8n são executados no ambiente AWS com Docker, enquanto o Supabase é utilizado como serviço de banco de dados. Os dispositivos ESP32 enviam as leituras aos endpoints de sensores; o backend processa os valores e registra dados, status e alertas no Supabase. A aplicação mobile consulta a API para exibir as informações e enviar perguntas ao chatbot.
+O backend e o n8n são executados no ambiente AWS com Docker Compose, enquanto o Supabase é utilizado como serviço de banco de dados. Os dispositivos ESP32 enviam as leituras aos endpoints de sensores; o backend processa os valores e registra dados, status e alertas no Supabase. A aplicação mobile consulta a API para exibir as informações e enviar perguntas ao chatbot.
 
 ## 7. Processamento dos dados
 
@@ -713,10 +732,10 @@ A rota `/sensor_temp/dados` recebe a temperatura da carcaça, aplica filtro de K
 
 ## 8. Configuração, segurança e observações técnicas
 
-- O backend utiliza a porta `3000` e é executado em contêiner Docker na AWS EC2.
+- O backend utiliza a porta `3000` e é executado em contêiner Docker na AWS EC2, definido no `docker-compose.yml` junto com o n8n.
 - O cliente Supabase é criado no arquivo `db.js`. A URL do projeto e a chave utilizada devem ser configuradas de forma segura; não devem ser publicadas credenciais privadas no repositório.
-- O webhook do chatbot é configurado pela variável de ambiente `N8N_WEBHOOK_URL`.
-- O arquivo `.env` não deve ser versionado nem incluído em arquivos compartilhados. Deve-se manter um `.env.example` sem valores reais, contendo apenas os nomes das variáveis necessárias.
+- O webhook do chatbot é configurado pela variável de ambiente `N8N_WEBHOOK_URL`; no Compose, ela é definida diretamente no serviço `backend` como `http://n8n:5678/webhook/novacore-chat`.
+- O arquivo `backend/.env` não deve ser versionado nem incluído em arquivos compartilhados. Deve-se manter um `.env.example` sem valores reais, contendo apenas os nomes das variáveis necessárias.
 - O código analisado utiliza uma chave publicável do Supabase no backend. O acesso às tabelas deve estar protegido por políticas RLS adequadas. Uma chave `service_role` jamais deve ser exposta no aplicativo mobile ou no repositório.
 - O servidor aplica CORS e o parser JSON, mas o código analisado não apresenta middleware de autenticação JWT para proteger as rotas. O login verifica credenciais, porém não cria sessão/token e as rotas de consulta e alteração não verificam a identidade do solicitante. Recomenda-se implementar autenticação e autorização antes de utilizar dados reais em ambiente público.
 - O código atual habilita CORS sem restrição explícita de origem. Em produção, recomenda-se restringir as origens permitidas.
@@ -725,6 +744,14 @@ A rota `/sensor_temp/dados` recebe a temperatura da carcaça, aplica filtro de K
 - As rotas de histórico usam até 60 registros e o parâmetro `filtro` altera o rótulo temporal, mas não realiza agrupamento temporal como descrito na documentação antiga.
 - O relatório em PDF depende da instalação e configuração do Chrome/Chromium no contêiner Docker.
 - A disponibilidade do chatbot depende do backend, do n8n, do webhook configurado e do serviço de IA utilizado no workflow.
+
+### Observações sobre o `docker-compose.yml`
+
+- **Volume externo:** o volume `n8n_data` aponta para `n8n-waha-local_n8n_data`, com `external: true`. Se o volume não existir no host, o `docker compose up` falha.
+- **Exposição do n8n:** a porta `5678` é publicada no host. Como o backend acessa o n8n pela rede interna, recomenda-se não liberar essa porta no grupo de segurança da EC2 (ou restringi-la ao seu IP) para evitar acesso externo ao editor.
+- **URLs do n8n:** `N8N_HOST`, `WEBHOOK_URL` e `N8N_EDITOR_BASE_URL` estão como `localhost`, e `N8N_SECURE_COOKIE` está como `"false"`. Isso funciona para uso local ou por túnel, mas, se o editor for acessado por IP ou domínio da AWS, esses valores devem ser ajustados.
+- **Versão fixa:** a imagem `n8nio/n8n:2.9.2` está fixada; atualizações devem ser feitas de forma deliberada, com backup do volume.
+- **Ordem de subida:** `depends_on` garante apenas que o contêiner do n8n foi iniciado, não que o workflow esteja pronto. Nos primeiros segundos após a subida, `POST /chat` pode retornar a mensagem alternativa de falha.
 
 ## 9. Repositório
 
