@@ -211,4 +211,120 @@ router.get("/dados", async (req, res) => {
   }
 });
 
+// ROTA 2: ENVIAR HISTÓRICO DE TEMPERATURA POR DASHBOARD (TODOS OS MOTORES)
+router.get("/ultimos_temp", async (req, res) => {
+  try {
+    const { dashboard_id, filtro } = req.query;
+    const tipo = req.query.tipo || "carcaca";
+
+    let queryMotores = supabase.from("tb_motores").select("*");
+    if (dashboard_id) {
+      queryMotores = queryMotores.eq("fk_dashboard", Number(dashboard_id));
+    } else if (req.query.motor) {
+      queryMotores = queryMotores.eq("id_motor", Number(req.query.motor));
+    }
+
+    const { data: motores, error: errMotores } = await queryMotores;
+    if (errMotores) throw errMotores;
+    if (!motores || motores.length === 0) return res.json([]);
+
+    const idsMotores = motores.map((m) => m.id_motor);
+    const mapaMotores = new Map(motores.map((m) => [m.id_motor, m]));
+
+    const { data: rows, error } = await supabase
+      .from("tb_dados")
+      .select("fk_motor, horario, valor")
+      .in("fk_motor", idsMotores)
+      .eq("tipo_sensor", "temperatura")
+      .order("horario", { ascending: false })
+      .limit(60);
+
+    if (error) throw error;
+
+    const dados = (rows || []).reverse().map((item) => {
+      const motorInfo = mapaMotores.get(item.fk_motor) || {};
+      const dt = new Date(item.horario);
+      const pontoEscala =
+        filtro === "Dia" || filtro === "Semana"
+          ? `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}`
+          : `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+
+      let valorFinal = Number(item.valor);
+
+      if (tipo === "enrolamento") {
+        const tensao = parseFloat(motorInfo.voltagem_nominal) || 380;
+        const corrente = parseFloat(motorInfo.corrente_nominal) || 4.5;
+        const fp = parseFloat(motorInfo.fator_potencia) || 0.88;
+        const rend = parseFloat(motorInfo.rendimento) || 0.865;
+        const espessura = parseFloat(motorInfo.espessura_carcaca) || 0.006;
+        const area = parseFloat(motorInfo.area_conducao) || 1.70816;
+        const cond_metal = parseFloat(motorInfo.condutividade_metal) || 44;
+        const r_int = parseFloat(motorInfo.raio_interno_carcaca) || 0.07;
+        const r_ext = parseFloat(motorInfo.raio_externo_estator) || 0.0698;
+        const comp_estator = parseFloat(motorInfo.comprimento_estator) || 0.14;
+
+        const tempEstimada = estimarTempEnrolamento(
+          valorFinal,
+          tensao,
+          corrente,
+          fp,
+          rend,
+          espessura,
+          area,
+          cond_metal,
+          r_int,
+          r_ext,
+          comp_estator
+        );
+        const tempFiltrada = kalmanEnrolamento.filtrar(tempEstimada);
+        valorFinal = isNaN(tempFiltrada) ? valorFinal + 5 : tempFiltrada;
+      }
+
+      return {
+        id_motor: item.fk_motor,
+        nome_motor: motorInfo.nome_motor || `Motor ${item.fk_motor}`,
+        cor_grafico: motorInfo.cor_grafico || "#6C5DD1",
+        ponto_escala: pontoEscala,
+        valor: valorFinal,
+      };
+    });
+
+    res.json(dados);
+  } catch (erro) {
+    console.error("Erro em /sensor_temp/ultimos_temp:", erro);
+    res.status(500).json({ erro: "Erro interno" });
+  }
+});
+
+// ROTA 3: BUSCAR STATUS ATUAL DO MOTOR
+router.get("/status_motor", async (req, res) => {
+  try {
+    const idMotor = parseInt(req.query.motor) || 1;
+
+    const { data: status } = await supabase
+      .from("tb_status_temp")
+      .select("estado, valor_temp, ultima_atualizacao")
+      .eq("fk_motor", idMotor);
+
+    if (status && status.length > 0) {
+      res.json({
+        motor: idMotor,
+        estado: status[0].estado,
+        temperatura: status[0].valor_temp,
+        ultima_atualizacao: status[0].ultima_atualizacao,
+      });
+    } else {
+      res.json({
+        motor: idMotor,
+        estado: "ok",
+        temperatura: null,
+        ultima_atualizacao: null,
+      });
+    }
+  } catch (erro) {
+    console.error("Erro ao buscar status:", erro);
+    res.status(500).json({ erro: "Erro interno" });
+  }
+});
+
 module.exports = router;
