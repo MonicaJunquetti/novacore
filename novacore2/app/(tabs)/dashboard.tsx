@@ -602,6 +602,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     alignItems: 'center',
+    paddingBottom: 80, // espaço para a BottomBar não cobrir o conteúdo
   },
   botoesContainer: {
     flexDirection: 'row',

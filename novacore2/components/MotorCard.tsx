@@ -54,9 +54,7 @@ export default function MotorCard({
 
       {/* LINHA DE CIMA: ícone + nome/ID/localização */}
       <View style={styles.left}>
-        <View style={{ marginTop: -60 }}>
-          <StatusIcon status={status} />
-        </View>
+        <StatusIcon status={status} />
 
         <View style={styles.content}>
           <View style={styles.header}>
