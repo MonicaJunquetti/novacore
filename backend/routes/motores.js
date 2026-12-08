@@ -2,6 +2,13 @@ const express = require("express");
 const router = express.Router();
 const supabase = require("../db");
 
+function normalizarEstado(valor) {
+  const s = String(valor || "").toLowerCase().trim();
+  if (s.includes("crit") || s.includes("erro")) return "erro";
+  if (s.includes("alert")) return "alerta";
+  return "ok";
+}
+
 // 1. CONTAGEM DE STATUS DOS MOTORES (Normal, Alerta, Crítico)
 router.get("/status-contagem", async (req, res) => {
   try {
@@ -24,28 +31,28 @@ router.get("/status-contagem", async (req, res) => {
     // Busca últimos status de vibração e temperatura
     const { data: statusVib } = await supabase
       .from("tb_status_motor")
-      .select("fk_motor, status_vibracao")
+      .select("fk_motor, estado")
       .in("fk_motor", idsMotores);
 
     const { data: statusTemp } = await supabase
       .from("tb_status_temp")
-      .select("fk_motor, status_temperatura")
+      .select("fk_motor, estado")
       .in("fk_motor", idsMotores);
 
-    const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, s.status_vibracao]));
-    const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, s.status_temperatura]));
+    const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, normalizarEstado(s.estado)]));
+    const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, normalizarEstado(s.estado)]));
 
     let normal = 0;
     let alerta = 0;
     let critico = 0;
 
     motores.forEach((m) => {
-      const vib = (mapVib.get(m.id_motor) || "normal").toLowerCase();
-      const temp = (mapTemp.get(m.id_motor) || "normal").toLowerCase();
+      const vib = mapVib.get(m.id_motor) || "ok";
+      const temp = mapTemp.get(m.id_motor) || "ok";
 
-      if (vib.includes("crit") || temp.includes("crit")) {
+      if (vib === "erro" || temp === "erro") {
         critico++;
-      } else if (vib.includes("alert") || temp.includes("alert")) {
+      } else if (vib === "alerta" || temp === "alerta") {
         alerta++;
       } else {
         normal++;
@@ -87,9 +94,9 @@ async function listarMotoresComStatus(dashboardId = null) {
 
     return {
       ...m,
-      status_vibracao: vib?.status_vibracao || "Normal",
+      status_vibracao: normalizarEstado(vib?.estado),
       valor_vibracao: vib?.valor_vibracao ?? 0,
-      status_temperatura: temp?.status_temperatura || "Normal",
+      status_temperatura: normalizarEstado(temp?.estado),
       valor_temp: temp?.valor_temp ?? 0,
     };
   });
