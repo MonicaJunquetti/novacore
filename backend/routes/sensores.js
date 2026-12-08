@@ -4,54 +4,61 @@ const supabase = require("../db");
 
 const TAM_BUFFER = 80;
 const ALPHA = 0.98;
-
-let bufferX = [];
-let bufferY = [];
-let bufferZ = [];
-
-let offsetX = 0;
-let offsetY = 0;
-let offsetZ = 0;
-
-let calibrado = false;
-let amostrasCalibracao = [];
 const NUM_AMOSTRAS_CALIB = 100;
+const Q = 0.05;
+const R = 0.5;
 
-let ultimoFiltroX = 0;
-let ultimoFiltroY = 0;
-let ultimoFiltroZ = 0;
+// Armazena o estado isolado de cada motor (por idMotor)
+const estadosMotores = new Map();
 
-let ultimoRawX = 0;
-let ultimoRawY = 0;
-let ultimoRawZ = 0;
+function obterEstadoMotor(idMotor) {
+  if (!estadosMotores.has(idMotor)) {
+    estadosMotores.set(idMotor, {
+      bufferX: [],
+      bufferY: [],
+      bufferZ: [],
+      offsetX: 0,
+      offsetY: 0,
+      offsetZ: 0,
+      calibrado: false,
+      amostrasCalibracao: [],
+      ultimoFiltroX: 0,
+      ultimoFiltroY: 0,
+      ultimoFiltroZ: 0,
+      ultimoRawX: 0,
+      ultimoRawY: 0,
+      ultimoRawZ: 0,
+      estadoAtual: "ok",
+      ultimoSalvamento: 0,
+      ultimoEstadoSalvo: "ok",
+      x_estX: 0,
+      x_estY: 0,
+      x_estZ: 0,
+      PX: 1,
+      PY: 1,
+      PZ: 1,
+    });
+  }
+  return estadosMotores.get(idMotor);
+}
 
-let estadoAtual = "ok";
-let ultimoSalvamento = 0;
-let ultimoEstadoSalvo = "ok";
-
-let Q = 0.05;
-let R = 0.5;
-
-let x_estX = 0, x_estY = 0, x_estZ = 0;
-let PX = 1, PY = 1, PZ = 1;
-
-function filtroKalman(valor, eixo) {
+function filtroKalman(valor, eixo, st) {
   let x_est, P;
 
-  if (eixo === "x") { x_est = x_estX; P = PX; }
-  if (eixo === "y") { x_est = x_estY; P = PY; }
-  if (eixo === "z") { x_est = x_estZ; P = PZ; }
+  if (eixo === "x") { x_est = st.x_estX; P = st.PX; }
+  if (eixo === "y") { x_est = st.x_estY; P = st.PY; }
+  if (eixo === "z") { x_est = st.x_estZ; P = st.PZ; }
 
-  let x_pred = x_est;
-  let P_pred = P + Q;
-  let K = P_pred / (P_pred + R);
+  const x_pred = x_est;
+  const P_pred = P + Q;
+  const K = P_pred / (P_pred + R);
 
   x_est = x_pred + K * (valor - x_pred);
   P = (1 - K) * P_pred;
 
-  if (eixo === "x") { x_estX = x_est; PX = P; }
-  if (eixo === "y") { x_estY = x_est; PY = P; }
-  if (eixo === "z") { x_estZ = x_est; PZ = P; }
+  if (eixo === "x") { st.x_estX = x_est; st.PX = P; }
+  if (eixo === "y") { st.x_estY = x_est; st.PY = P; }
+  if (eixo === "z") { st.x_estZ = x_est; st.PZ = P; }
 
   return x_est;
 }
@@ -65,6 +72,7 @@ function calcularRMS(buffer) {
 // RECEBER DADOS DO ESP32
 router.get("/dados", async (req, res) => {
   try {
+    const idMotor = parseInt(req.query.motor) || 1;
     let ax = parseFloat(req.query.ax);
     let ay = parseFloat(req.query.ay);
     let az = parseFloat(req.query.az);
@@ -73,87 +81,89 @@ router.get("/dados", async (req, res) => {
       return res.status(400).json({ erro: "Dados inválidos" });
     }
 
-    if (!calibrado) {
-      amostrasCalibracao.push({ ax, ay, az });
+    const st = obterEstadoMotor(idMotor);
 
-      if (amostrasCalibracao.length >= NUM_AMOSTRAS_CALIB) {
-        offsetX = amostrasCalibracao.reduce((s, v) => s + v.ax, 0) / NUM_AMOSTRAS_CALIB;
-        offsetY = amostrasCalibracao.reduce((s, v) => s + v.ay, 0) / NUM_AMOSTRAS_CALIB;
-        offsetZ = amostrasCalibracao.reduce((s, v) => s + v.az, 0) / NUM_AMOSTRAS_CALIB;
-        calibrado = true;
-        console.log(`Calibração concluída: X:${offsetX}, Y:${offsetY}, Z:${offsetZ}`);
+    if (!st.calibrado) {
+      st.amostrasCalibracao.push({ ax, ay, az });
+
+      if (st.amostrasCalibracao.length >= NUM_AMOSTRAS_CALIB) {
+        st.offsetX = st.amostrasCalibracao.reduce((s, v) => s + v.ax, 0) / NUM_AMOSTRAS_CALIB;
+        st.offsetY = st.amostrasCalibracao.reduce((s, v) => s + v.ay, 0) / NUM_AMOSTRAS_CALIB;
+        st.offsetZ = st.amostrasCalibracao.reduce((s, v) => s + v.az, 0) / NUM_AMOSTRAS_CALIB;
+        st.calibrado = true;
+        console.log(`Calibração Motor ${idMotor} concluída: X:${st.offsetX}, Y:${st.offsetY}, Z:${st.offsetZ}`);
       }
-      return res.json({ status: "calibrando", progresso: amostrasCalibracao.length / NUM_AMOSTRAS_CALIB });
+      return res.json({ status: "calibrando", progresso: st.amostrasCalibracao.length / NUM_AMOSTRAS_CALIB });
     }
 
-    ax -= offsetX;
-    ay -= offsetY;
-    az -= offsetZ;
+    ax -= st.offsetX;
+    ay -= st.offsetY;
+    az -= st.offsetZ;
 
     ax *= 9.81;
     ay *= 9.81;
     az *= 9.81;
 
-    ax = filtroKalman(ax, "x");
-    ay = filtroKalman(ay, "y");
-    az = filtroKalman(az, "z");
+    ax = filtroKalman(ax, "x", st);
+    ay = filtroKalman(ay, "y", st);
+    az = filtroKalman(az, "z", st);
 
-    let filtroX = ALPHA * (ultimoFiltroX + ax - ultimoRawX);
-    let filtroY = ALPHA * (ultimoFiltroY + ay - ultimoRawY);
-    let filtroZ = ALPHA * (ultimoFiltroZ + az - ultimoRawZ);
+    let filtroX = ALPHA * (st.ultimoFiltroX + ax - st.ultimoRawX);
+    let filtroY = ALPHA * (st.ultimoFiltroY + ay - st.ultimoRawY);
+    let filtroZ = ALPHA * (st.ultimoFiltroZ + az - st.ultimoRawZ);
 
-    ultimoFiltroX = filtroX;
-    ultimoFiltroY = filtroY;
-    ultimoFiltroZ = filtroZ;
+    st.ultimoFiltroX = filtroX;
+    st.ultimoFiltroY = filtroY;
+    st.ultimoFiltroZ = filtroZ;
 
-    ultimoRawX = ax;
-    ultimoRawY = ay;
-    ultimoRawZ = az;
+    st.ultimoRawX = ax;
+    st.ultimoRawY = ay;
+    st.ultimoRawZ = az;
 
     filtroX = Math.max(Math.min(filtroX, 8), -8);
     filtroY = Math.max(Math.min(filtroY, 8), -8);
     filtroZ = Math.max(Math.min(filtroZ, 8), -8);
 
-    bufferX.push(filtroX);
-    bufferY.push(filtroY);
-    bufferZ.push(filtroZ);
+    st.bufferX.push(filtroX);
+    st.bufferY.push(filtroY);
+    st.bufferZ.push(filtroZ);
 
-    if (bufferX.length > TAM_BUFFER) {
-      bufferX.shift();
-      bufferY.shift();
-      bufferZ.shift();
+    if (st.bufferX.length > TAM_BUFFER) {
+      st.bufferX.shift();
+      st.bufferY.shift();
+      st.bufferZ.shift();
     }
 
-    const rmsX = calcularRMS(bufferX);
-    const rmsY = calcularRMS(bufferY);
-    const rmsZ = calcularRMS(bufferZ);
+    const rmsX = calcularRMS(st.bufferX);
+    const rmsY = calcularRMS(st.bufferY);
+    const rmsZ = calcularRMS(st.bufferZ);
 
     const total = Math.sqrt(rmsX * rmsX + rmsY * rmsY + rmsZ * rmsZ);
 
-    if (estadoAtual === "ok") {
-      if (total >= 1.5 && total < 4) estadoAtual = "alerta";
-      else if (total >= 4) estadoAtual = "erro";
-    } else if (estadoAtual === "alerta") {
-      if (total < 1.2) estadoAtual = "ok";
-      else if (total >= 4) estadoAtual = "erro";
-    } else if (estadoAtual === "erro") {
-      if (total < 3.5) estadoAtual = "alerta";
+    if (st.estadoAtual === "ok") {
+      if (total >= 1.5 && total < 4) st.estadoAtual = "alerta";
+      else if (total >= 4) st.estadoAtual = "erro";
+    } else if (st.estadoAtual === "alerta") {
+      if (total < 1.2) st.estadoAtual = "ok";
+      else if (total >= 4) st.estadoAtual = "erro";
+    } else if (st.estadoAtual === "erro") {
+      if (total < 3.5) st.estadoAtual = "alerta";
     }
 
-    if (estadoAtual === "ok") {
-      ultimoEstadoSalvo = "ok";
+    if (st.estadoAtual === "ok") {
+      st.ultimoEstadoSalvo = "ok";
     }
 
     const agora = Date.now();
     const agoraISO = new Date().toISOString();
 
-    // SALVAR DADOS (a cada 5 segundos)
-    if (agora - ultimoSalvamento > 5000) {
-      ultimoSalvamento = agora;
+    // SALVAR DADOS (a cada 5 segundos por motor)
+    if (agora - st.ultimoSalvamento > 5000) {
+      st.ultimoSalvamento = agora;
 
       await supabase.from("tb_dados").insert([
         {
-          fk_motor: 1,
+          fk_motor: idMotor,
           tipo_sensor: "vibracao",
           valor: total,
           unidade: "m/s²",
@@ -163,39 +173,39 @@ router.get("/dados", async (req, res) => {
     }
 
     // ALERTAS
-    if (estadoAtual !== "ok" && estadoAtual !== ultimoEstadoSalvo) {
+    if (st.estadoAtual !== "ok" && st.estadoAtual !== st.ultimoEstadoSalvo) {
       await supabase.from("tb_alertas").insert([
         {
-          fk_motor: 1,
+          fk_motor: idMotor,
           tipo_alerta: "VIBRACAO",
           valor_detectado: total,
           horario: agoraISO,
-          nivel_alerta: estadoAtual,
+          nivel_alerta: st.estadoAtual,
         },
       ]);
-      ultimoEstadoSalvo = estadoAtual;
+      st.ultimoEstadoSalvo = st.estadoAtual;
     }
 
-    // ATUALIZA STATUS MOTOR (garante que insere caso ainda não exista linha para o motor 1)
+    // ATUALIZA STATUS MOTOR
     const { data: statusExiste } = await supabase
       .from("tb_status_motor")
       .select("id_status")
-      .eq("fk_motor", 1);
+      .eq("fk_motor", idMotor);
 
     if (statusExiste && statusExiste.length > 0) {
       await supabase
         .from("tb_status_motor")
         .update({
-          estado: estadoAtual,
+          estado: st.estadoAtual,
           valor_vibracao: total,
           ultima_atualizacao: agoraISO,
         })
-        .eq("fk_motor", 1);
+        .eq("fk_motor", idMotor);
     } else {
       await supabase.from("tb_status_motor").insert([
         {
-          fk_motor: 1,
-          estado: estadoAtual,
+          fk_motor: idMotor,
+          estado: st.estadoAtual,
           valor_vibracao: total,
           ultima_atualizacao: agoraISO,
         },
@@ -203,12 +213,13 @@ router.get("/dados", async (req, res) => {
     }
 
     res.json({
+      motor: idMotor,
       aceleracaoX: rmsX,
       aceleracaoY: rmsY,
       aceleracaoZ: rmsZ,
       aceleracaoTotal: total,
       unidade: "m/s²",
-      estado: estadoAtual,
+      estado: st.estadoAtual,
     });
   } catch (erro) {
     console.log(erro);
@@ -238,7 +249,6 @@ router.get("/ultimos-grafico", async (req, res) => {
   try {
     const { dashboard_id, filtro } = req.query;
 
-    // 1. Busca todos os motores do dashboard ativo
     let queryMotores = supabase
       .from("tb_motores")
       .select("id_motor, nome_motor, cor_grafico");
@@ -257,7 +267,6 @@ router.get("/ultimos-grafico", async (req, res) => {
     const idsMotores = motores.map((m) => m.id_motor);
     const mapaMotores = new Map(motores.map((m) => [m.id_motor, m]));
 
-    // 2. Busca apenas leituras de VIBRAÇÃO usando as colunas reais (horario, valor, tipo_sensor)
     const { data: leituras, error: errDados } = await supabase
       .from("tb_dados")
       .select("fk_motor, horario, valor")
@@ -268,7 +277,6 @@ router.get("/ultimos-grafico", async (req, res) => {
 
     if (errDados) throw errDados;
 
-    // 3. Formata no padrão que o agruparPorMotor do dashboard.tsx espera
     const resultado = (leituras || []).reverse().map((item) => {
       const motor = mapaMotores.get(item.fk_motor) || {};
       const dt = new Date(item.horario);
