@@ -2,13 +2,6 @@ const express = require("express");
 const router = express.Router();
 const supabase = require("../db");
 
-function normalizarEstado(valor) {
-  const s = String(valor || "").toLowerCase().trim();
-  if (s.includes("crit") || s.includes("erro")) return "erro";
-  if (s.includes("alert")) return "alerta";
-  return "ok";
-}
-
 // 1. CONTAGEM DE STATUS DOS MOTORES (Normal, Alerta, Crítico)
 router.get("/status-contagem", async (req, res) => {
   try {
@@ -28,7 +21,7 @@ router.get("/status-contagem", async (req, res) => {
 
     const idsMotores = motores.map((m) => m.id_motor);
 
-    // Busca últimos status de vibração e temperatura
+    // Corrigido: a coluna real no banco é "estado"
     const { data: statusVib } = await supabase
       .from("tb_status_motor")
       .select("fk_motor, estado")
@@ -39,20 +32,20 @@ router.get("/status-contagem", async (req, res) => {
       .select("fk_motor, estado")
       .in("fk_motor", idsMotores);
 
-    const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, normalizarEstado(s.estado)]));
-    const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, normalizarEstado(s.estado)]));
+    const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, s.estado]));
+    const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, s.estado]));
 
     let normal = 0;
     let alerta = 0;
     let critico = 0;
 
     motores.forEach((m) => {
-      const vib = mapVib.get(m.id_motor) || "ok";
-      const temp = mapTemp.get(m.id_motor) || "ok";
+      const vib = (mapVib.get(m.id_motor) || "ok").toLowerCase();
+      const temp = (mapTemp.get(m.id_motor) || "ok").toLowerCase();
 
-      if (vib === "erro" || temp === "erro") {
+      if (vib.includes("crit") || vib === "erro" || temp.includes("crit") || temp === "erro") {
         critico++;
-      } else if (vib === "alerta" || temp === "alerta") {
+      } else if (vib.includes("alert") || temp.includes("alert")) {
         alerta++;
       } else {
         normal++;
@@ -92,11 +85,48 @@ async function listarMotoresComStatus(dashboardId = null) {
     const vib = mapVib.get(m.id_motor);
     const temp = mapTemp.get(m.id_motor);
 
+    // Corrigido: lê a coluna real "estado" e mantém o padrão "ok"
     return {
       ...m,
-      status_vibracao: normalizarEstado(vib?.estado),
+      status_vibracao: vib?.estado || "ok",
       valor_vibracao: vib?.valor_vibracao ?? 0,
-      status_temperatura: normalizarEstado(temp?.estado),
+      status_temperatura: temp?.estado || "ok",
+      valor_temp: temp?.valor_temp ?? 0,
+    };
+  });
+}
+
+// Função auxiliar para montar lista completa de motores com seus status e últimas leituras
+async function listarMotoresComStatus(dashboardId = null) {
+  let query = supabase.from("tb_motores").select("*").order("id_motor", { ascending: true });
+
+  if (dashboardId) {
+    query = query.eq("fk_dashboard", Number(dashboardId));
+  }
+
+  const { data: motores, error } = await query;
+  if (error) throw error;
+  if (!motores || motores.length === 0) return [];
+
+  const ids = motores.map((m) => m.id_motor);
+
+  const [{ data: statusVib }, { data: statusTemp }] = await Promise.all([
+    supabase.from("tb_status_motor").select("*").in("fk_motor", ids),
+    supabase.from("tb_status_temp").select("*").in("fk_motor", ids),
+  ]);
+
+  const mapVib = new Map((statusVib || []).map((s) => [s.fk_motor, s]));
+  const mapTemp = new Map((statusTemp || []).map((s) => [s.fk_motor, s]));
+
+  return motores.map((m) => {
+    const vib = mapVib.get(m.id_motor);
+    const temp = mapTemp.get(m.id_motor);
+
+    return {
+      ...m,
+      status_vibracao: vib?.status_vibracao || "Normal",
+      valor_vibracao: vib?.valor_vibracao ?? 0,
+      status_temperatura: temp?.status_temperatura || "Normal",
       valor_temp: temp?.valor_temp ?? 0,
     };
   });
