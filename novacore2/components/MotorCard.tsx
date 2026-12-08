@@ -1,6 +1,8 @@
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import StatusIcon from "./StatusIcon";
 
+type StatusMotor = "ok" | "alerta" | "erro";
+
 type Props = {
   id: number | string;
   nome: string;
@@ -8,28 +10,44 @@ type Props = {
   polos: number;
   rpm: number;
   kw: number;
-  status: "ok" | "alerta" | "erro";
+  // Novo: o card recebe os dois status e decide o pior
+  statusVibracao?: string;
+  statusTemperatura?: string;
+  // Opcional: se você ainda passar um status único, ele continua funcionando
+  status?: StatusMotor;
   onEditar: () => void;
   onVisualizarCondicoes: () => void;
 };
 
+// Pega o pior estado entre vibração e temperatura
+function piorStatus(vib?: string, temp?: string): StatusMotor {
+  if (vib === "erro" || temp === "erro") return "erro";
+  if (vib === "alerta" || temp === "alerta") return "alerta";
+  return "ok";
+}
+
 export default function MotorCard({
-  id, 
+  id,
   nome,
   localizacao,
   polos,
   rpm,
   kw,
-  status,
+  statusVibracao,
+  statusTemperatura,
+  status: statusProp,
   onEditar,
-  onVisualizarCondicoes, 
+  onVisualizarCondicoes,
 }: Props) {
+  // Se vierem os dois status, combina. Senão, usa o status único (ou "ok").
+  const status: StatusMotor =
+    statusVibracao !== undefined || statusTemperatura !== undefined
+      ? piorStatus(statusVibracao, statusTemperatura)
+      : statusProp ?? "ok";
+
+  // Só "erro" fica vermelho: valor inesperado não gera falso alarme
   const borderColor =
-    status === "ok"
-      ? "#505050"
-      : status === "alerta"
-      ? "#eab308"
-      : "#ef4444";
+    status === "erro" ? "#ef4444" : status === "alerta" ? "#eab308" : "#505050";
 
   return (
     <View style={[styles.card, { borderColor }]}>
@@ -81,30 +99,27 @@ export default function MotorCard({
 }
 
 const styles = StyleSheet.create({
-
   content: {
-  marginLeft: 16, // 👈 espaço entre ícone e texto
-  flex: 1,
-},
-  botoes:{
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10
+    marginLeft: 16,
+    flex: 1,
   },
-  card:{
-    backgroundColor:"#020617",
-  borderWidth:1.5,
-  borderRadius:12,
-  padding:20,
-  marginBottom:14,
-  flexDirection:"column", // 👈 muda isso
-    
+  botoes: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
   },
-
+  card: {
+    backgroundColor: "#020617",
+    borderWidth: 1.5,
+    borderRadius: 12,
+    padding: 20,
+    marginBottom: 14,
+    flexDirection: "column",
+  },
   header: {
     flexDirection: "row",
-    justifyContent: "space-between", // nome à esquerda, ID à direita
+    justifyContent: "space-between",
     alignItems: "center",
   },
   id: {
@@ -112,67 +127,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "bold",
   },
-
-  left:{
-    flexDirection:"row",
-    alignItems:"center",
-    
+  left: {
+    flexDirection: "row",
+    alignItems: "center",
   },
-
-  nome:{
-    color:"#fff",
-    fontWeight:"bold"
+  nome: {
+    color: "#fff",
+    fontWeight: "bold",
   },
-
-  local:{
-    color:"#94a3b8",
-    fontSize:12
+  local: {
+    color: "#94a3b8",
+    fontSize: 12,
   },
-
-info: {
-  width: "100%",
-  justifyContent: "space-evenly",
-  flexDirection: "row", // 👈 lado a lado
-  
-  marginTop: 8,
-  paddingRight: 20
-},
-infoItem: {
-  alignItems: "center",
-  
-},
-infoText: {
-  color: "#aaa",
-  fontSize: 13,
-},
-
-  label:{
-    color:"#ffffff",
-    fontSize:11,
+  info: {
+    width: "100%",
+    justifyContent: "space-evenly",
+    flexDirection: "row",
+    marginTop: 8,
+    paddingRight: 20,
   },
-
-  valor:{
-    color:"#fff",
-    textAlign:"center",
-    fontWeight:"bold",
+  infoItem: {
+    alignItems: "center",
   },
-
-  botao:{
+  infoText: {
+    color: "#aaa",
+    fontSize: 13,
+  },
+  label: {
+    color: "#ffffff",
+    fontSize: 11,
+  },
+  valor: {
+    color: "#fff",
+    textAlign: "center",
+    fontWeight: "bold",
+  },
+  botao: {
     width: "50%",
     marginTop: 16,
     alignSelf: "center",
-    borderWidth:1,
-    borderColor:"#505050",
-    paddingVertical:6,
-    paddingHorizontal:16,
-    borderRadius:8,
+    borderWidth: 1,
+    borderColor: "#505050",
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+    borderRadius: 8,
     alignItems: "center",
   },
-
-  botaoText:{
-    color:"#fff",
+  botaoText: {
+    color: "#fff",
     fontWeight: "bold",
   },
-  
-
 });
